@@ -10,10 +10,15 @@
  * 不删附件（attachments 是内容寻址、多会话共用，没有引用计数）；查询索引是
  * 派生数据，下次读盘自行对账。
  *
- * 只删冷会话：dsh 进程里还挂着的会话一律拒绝。删除只动磁盘，摘不掉 Host 内存里的
- * 那条，列表拉回来它还在，下一次落盘还会撞 ENOENT；而 0.2 没有按 id 释放 live
- * 会话的公开接口（SessionStore 和 AgentRegistry 都没有），插件补不了这个洞。
- * 用户重启 dsh 之后，那条会话变成磁盘上的冷会话，再删就干净了。
+ * 活会话：dsh 进程里还挂着的会话，默认拒绝。删除只动磁盘，摘不掉 Host 内存里的
+ * 那条，列表拉回来它还在。dsh 0.2 没有按 id 释放 live 会话的公开接口
+ * （SessionStore 和 AgentRegistry 都没有）。
+ *
+ * 配套补丁：如果 profile 里还装了 dsh-session-release，它会在 Host 进程里接管
+ * AgentHandle 并登记 sessionRelease 服务。本插件发现这个服务时，先归档停掉
+ * 定时任务/后台任务/子 agent，再让它释放会话（cancel 轮次、关写句柄、摘出注册表），
+ * 然后照常删盘。没装补丁，或者补丁这次释放失败，就回到原来的 409。
+ *
  * 所有 dsh 服务都通过 ctx.get 软取，拿不到就不删对应部分，不会抛到启动路径。
  */
 
@@ -141,7 +146,62 @@ async function removeProjectionCache(cacheDir, sessionId) {
   }
 }
 
-/** POST /plugins/dsh-session-delete/delete —— 永久删除一条冷会话。 */
+/**
+ * 把一条还挂在 Host 进程里的会话释放掉，供删盘前调用。
+ *
+ * 顺序是有意的：先归档。归档用 stopActivity 走 workspace/session-stop 的提供方，
+ * 停掉定时任务、后台任务和子 agent，并把行从侧栏隐藏；这样释放之后不会有任务
+ * 又把会话拉起来，也不会删到正在看的会话。释放失败就取消归档，行回到原位。
+ * 没有配套的 dsh-session-release 时直接返回失败，调用方按老路 409。
+ */
+async function releaseLiveSession(ctx, sessionId) {
+  const release = ctx.get('sessionRelease')
+  if (release === undefined || typeof release.release !== 'function') {
+    return { ok: false, error: '会话还在 dsh 进程里，重启 dsh 后再删' }
+  }
+  let canRelease = false
+  try {
+    canRelease = typeof release.ready === 'function' && release.ready(sessionId) === true
+  } catch {
+    canRelease = false
+  }
+  if (!canRelease) {
+    // 补丁在，但这条会话的 handle 没登记上（补丁晚于会话加载、补丁热重载、启动期注册的 Agent）。
+    return { ok: false, error: '会话还在 dsh 进程里，重启 dsh 后再删' }
+  }
+  const registry = ctx.get('workspaceRegistry')
+  let archived = false
+  if (registry !== undefined) {
+    try {
+      await registry.archiveSession(sessionId, { stopActivity: true })
+      archived = true
+    } catch (error) {
+      ctx.logger?.warn?.(`[dsh-session-delete] archiving ${sessionId} before release failed: ${String(error)}`)
+    }
+  }
+  let outcome
+  try {
+    outcome = await release.release(sessionId)
+  } catch (error) {
+    outcome = {
+      released: false,
+      reason: 'release-error',
+      message: error instanceof Error ? error.message : String(error),
+    }
+  }
+  if (outcome !== undefined && outcome !== null && outcome.released === true) return { ok: true }
+  if (archived) {
+    try {
+      await registry.unarchiveSession(sessionId)
+    } catch {
+      // 取消归档失败只影响侧栏显示；删除已经放弃，不再向上抛。
+    }
+  }
+  const reason = outcome?.reason === undefined ? 'unknown' : String(outcome.reason)
+  return { ok: false, error: `删除前没能从 dsh 进程里释放这条会话（${reason}），重启 dsh 后再删` }
+}
+
+/** POST /plugins/dsh-session-delete/delete —— 永久删除一条会话。 */
 
 async function handleDelete(req, res, ctx) {
   if (req.method !== 'POST') {
@@ -169,12 +229,17 @@ async function handleDelete(req, res, ctx) {
     return
   }
   const sessions = ctx.get('sessions')
-  // Host 进程里还挂着这条会话：删磁盘摘不掉内存里的那条，列表刷新后它还在，
-  // 之后任何一次落盘还会因为父目录没了而报 ENOENT。dsh 没有按 id 释放 live
-  // 会话的公开接口，所以只能拒绝，让用户重启后再来。
+  // 还挂在 Host 进程里的会话，先让配套补丁释放；没有补丁或释放失败就按老路拒绝，
+  // 只动磁盘摘不掉内存里的那条，列表拉回来它还在。
   if (sessions !== undefined && sessions.get(sessionId) !== undefined) {
-    send(res, 409, { code: 'session/live', error: '会话还在 dsh 进程里，重启 dsh 后再删' })
-    return
+    const released = await releaseLiveSession(ctx, sessionId)
+    if (released.ok !== true || sessions.get(sessionId) !== undefined) {
+      send(res, 409, {
+        code: 'session/live',
+        error: released.ok === true ? '会话刚被重新打开，稍后再删' : released.error,
+      })
+      return
+    }
   }
   // dsh 启动器会 provide dshHomePath；老/精简组合里没有就退回 DSH_HOME 或 ~/.dsh。
   const dshHomePath = ctx.get('dshHomePath')

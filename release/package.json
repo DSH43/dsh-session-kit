@@ -1,0 +1,29 @@
+{
+  "name": "dsh-session-release",
+  "version": "0.1.0",
+  "description": "给 dsh Web 补一个按 id 释放活会话的 Host 服务（sessionRelease）：装上后 dsh-session-delete 可以不重启 dsh 直接删掉打开过的会话",
+  "license": "MIT",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "files": [
+    "index.js",
+    "host.js",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE",
+    "test-host.mjs"
+  ],
+  "scripts": {
+    "test": "node test-host.mjs"
+  }
+}

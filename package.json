@@ -1,7 +1,7 @@
 {
   "name": "dsh-session-delete",
-  "version": "0.2.0",
-  "description": "会话行的「删除会话」+ /clear 清空对话：删冷会话的日志、工作区记账和投影缓存，不碰 dsh 源码",
+  "version": "0.2.1",
+  "description": "会话行的「删除会话」+ /clear 清空对话：删冷会话的日志、工作区记账和投影缓存；装上 dsh-session-release 后活会话也能直接删，不碰 dsh 源码",
   "license": "MIT",
   "type": "module",
   "main": "index.js",
@@ -25,6 +25,10 @@
     "host.js",
     "client.js",
     "cordis.patch.yml",
-    "README.md"
-  ]
+    "README.md",
+    "test-host.mjs"
+  ],
+  "scripts": {
+    "test": "node test-host.mjs"
+  }
 }

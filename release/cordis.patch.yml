@@ -1,0 +1,6 @@
+# dsh-session-release bundle patch: mounts the session-release companion into a
+# dsh web composition. This is optional: without it dsh-session-delete keeps
+# refusing live sessions until the Host restarts.
+- insert:
+    - id: dsh-session-release
+      name: dsh-session-release
