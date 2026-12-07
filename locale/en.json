@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Session kit",
+    "description": "Three session tools in one plugin: permanently delete a session (log, workspace record, projection cache) from the row menu; release and delete live sessions without restarting dsh (sessionRelease / sessionPurge Host services); and raise a system notification when a session finishes — only while the page is in the background, skipping subagent sessions, with a click that returns to that session."
+  }
+}

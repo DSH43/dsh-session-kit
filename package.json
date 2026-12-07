@@ -1,0 +1,43 @@
+{
+  "name": "dsh-session-kit",
+  "version": "0.1.0",
+  "description": "会话工具包：会话行「删除会话」+ 活会话释放（sessionRelease / sessionPurge）+ 跑完系统通知。删日志、工作区记账和投影缓存；活会话不用重启 dsh 也能删；通知只在页面不在前台时弹，点一下回到那个会话。",
+  "license": "MIT",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "host.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE",
+    "test-host.mjs",
+    "test-client.mjs"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-session"
+      ]
+    }
+  },
+  "scripts": {
+    "test": "node test-host.mjs && node test-client.mjs"
+  }
+}

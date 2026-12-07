@@ -1,0 +1,11 @@
+# dsh-session-kit bundle patch: mounts the session kit into a dsh web composition.
+#
+# Host half (host.js) provides sessionRelease / sessionPurge and serves
+# POST /plugins/dsh-session-kit/delete. Client half (client.js) adds the
+# 「删除会话」row to a Session's "..." menu, the /clear command, and the
+# session-finished system notification.
+#
+# Installed with: dsh plugin --profile web add "file:/path/to/dsh-session-kit"
+- insert:
+    - id: dsh-session-kit
+      name: dsh-session-kit
