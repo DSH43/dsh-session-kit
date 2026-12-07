@@ -103,6 +103,8 @@ dsh plugin --profile web add "github:DSH43/dsh-session-kit#main"
 dsh plugin --profile web add "file:/Users/leeo/Documents/workspace-ds/plugin/dsh-session-kit"
 ```
 
+`file:` 依赖是拷贝，改完源码要重新 add 一次（或 `pnpm install`）才会进 profile。
+
 装完重启一次 `dsh web`。原来的 `dsh-session-delete`、`dsh-session-release`、
 `dsh-session-notify` 三个包要先移出 profile，避免菜单重复、两个包抢同一个路由。
 
