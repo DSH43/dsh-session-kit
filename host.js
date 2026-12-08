@@ -172,8 +172,37 @@ function resolveDshHome(ctx) {
 /** 同一条会话的删除请求串行化：第二个调用等第一个的结果，不再走一遍释放和删盘。 */
 const inFlightPurges = new Map()
 
-/** 已接管的 AgentHandle，按 session id 记。 */
-const handles = new Map()
+/**
+ * 已接管的 AgentHandle，按 session id 记。
+ *
+ * 表挂在进程级、以 agents 服务分桶，而不是跟着本模块走：插件热重载会换掉
+ * 模块，但活会话和它们的 handle 还属于同一个 Host 进程。表跟模块走会在重载
+ * 时丢掉全部登记，那些会话之后既释放不了也删不掉（一直 409 到重启）。桶键用
+ * agents 实例，测试或同进程多套 Host 组合之间互不串味。
+ */
+const HANDLE_STASH = Symbol.for('dsh-session-kit.handles')
+
+/** 取（或建）这个 agents 服务对应的 handle 表。 */
+function handleTableFor(agents) {
+  let stash = globalThis[HANDLE_STASH]
+  if (stash === undefined) {
+    stash = new WeakMap()
+    globalThis[HANDLE_STASH] = stash
+  }
+  let table = stash.get(agents)
+  if (table === undefined) {
+    table = new Map()
+    stash.set(agents, table)
+  }
+  return table
+}
+
+/** 清掉已经不在进程里的条目；活会话的 handle 一律保留（热重载后还要用）。 */
+function pruneHandles(handles, agents) {
+  for (const id of handles.keys()) {
+    if (agents.get(id) === undefined) handles.delete(id)
+  }
+}
 
 /**
  * 永久删除一条会话，HTTP 路由和其他 host 插件共用这一份实现。
@@ -345,9 +374,12 @@ async function handleDelete(req, res, ctx) {
 
 /**
  * 在 Host 进程里接管 ctx.agents.create/resume，把 AgentHandle 按 session id 记下来。
- * 插件卸载时恢复原方法；agent/disposed 时把表里对应的旧 handle 清掉。
+ * 插件卸载时恢复原方法；agent/disposed 时把表里对应的旧 handle 清掉；卸载本身
+ * 不清表——热重载后新模块接着用，不然活会话就再也释放不掉了。
  */
-function captureHandles(ctx, agents) {
+function captureHandles(ctx, agents, handles) {
+  // 上一次加载可能没来得及清理（崩溃、卸载被打断）：先剪掉已经退出的会话。
+  pruneHandles(handles, agents)
   /** 恢复原方法的动作，插件卸载时逐个执行。 */
   const undo = []
   for (const method of ['create', 'resume']) {
@@ -381,7 +413,7 @@ function captureHandles(ctx, agents) {
         // 恢复失败不影响卸载
       }
     }
-    handles.clear()
+    pruneHandles(handles, agents)
   }, 'dsh-session-kit: handle capture')
 }
 
@@ -391,7 +423,8 @@ export function apply(ctx) {
   const sessions = ctx.get('sessions')
   if (agents === undefined || sessions === undefined) return
 
-  captureHandles(ctx, agents)
+  const handles = handleTableFor(agents)
+  captureHandles(ctx, agents, handles)
 
   function ready(sessionId) {
     if (typeof sessionId !== 'string' || sessionId === '') return false

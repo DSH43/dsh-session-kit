@@ -265,6 +265,33 @@ async function exists(path) {
   assert.equal(b.agentsService.create, b.originalCreate)
 }
 
+// 7b. 插件热重载（卸载后重新 apply）不清 handle：活会话仍然能释放、能删。
+{
+  const b = releaseBench()
+  await b.agentsService.resume({})
+  b.dispose()
+  apply(b.ctx)
+  const service = b.services.get('sessionRelease')
+  assert.ok(service, '重新 apply 后 sessionRelease 应重新登记')
+  assert.equal(service.ready('s1'), true, '热重载后活会话的 handle 必须还在')
+  assert.deepEqual(await service.release('s1'), { released: true })
+  assert.deepEqual(b.disposed, ['s1'])
+  assert.equal(b.sessions.get('s1'), undefined)
+  b.dispose()
+}
+
+// 7c. 热重载期间已经退出的会话：重新 apply 时剪掉，不留死登记。
+{
+  const b = releaseBench()
+  await b.agentsService.resume({})
+  b.live.delete('s1')
+  b.sessions.delete('s1')
+  b.dispose()
+  apply(b.ctx)
+  assert.equal(b.services.get('sessionRelease').ready('s1'), false)
+  b.dispose()
+}
+
 // 8. agent/disposed 会把登记表清掉，之后的 ready 为假。
 {
   const b = releaseBench()

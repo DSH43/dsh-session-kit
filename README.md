@@ -45,8 +45,11 @@ dsh Web 侧没有「按 id 释放活会话」的接口：`session-controller` �
 
 先归档再释放，是为了避免「刚释放完，定时任务又把会话拉起来」的竞态。
 
-接管不到 handle 的会话照旧拒绝：插件加载之前就打开过的、插件热重载前的、
-以及 `register()` 直接注册的启动 Agent。这时删除会提示重启 dsh 后再删。
+接管不到 handle 的会话照旧拒绝：插件加载之前就打开过的，以及 `register()`
+直接注册的启动 Agent。这时删除会提示重启 dsh 后再删。
+
+登记表挂在进程上、按 `ctx.agents` 分桶，插件热重载不会丢。改插件源码、换
+profile 之后，活会话仍然能直接释放，不用重启。
 
 ## Host 服务
 
@@ -117,7 +120,7 @@ dsh plugin --profile web add "file:/Users/leeo/Documents/workspace-ds/plugin/dsh
 
 ## 限制
 
-- 插件加载之后经 `ctx.agents.create/resume` 发布的 Agent 才能释放；热重载会清空登记表。
+- 只有经 `ctx.agents.create/resume` 发布的 Agent 才有 handle；插件加载前就已打开、或 `register()` 直接注册的启动 Agent，要重启 dsh 才能删。
 - 多进程场景（CLI 和 Web 同时开）：插件只认自己进程的 live store，另一个进程里活着的
   会话会被当成冷会话连磁盘删掉。同时开两个 dsh 时别用删除。
 - Session id 只做字符白名单校验（允许裸 UUID 的老会话），路径穿越写法一律拒绝。
