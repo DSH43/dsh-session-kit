@@ -19,6 +19,7 @@
  */
 
 import { readdir, rm, stat } from 'node:fs/promises'
+import { installRequestRecovery } from './recovery.js'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 
@@ -419,6 +420,9 @@ function captureHandles(ctx, agents, handles) {
 
 /** 注册删除路由和两个 host 服务。 */
 export function apply(ctx) {
+  // 请求被路由拒收时的压缩重试，只依赖 agent 事件和 compaction，不占 agents/sessions。
+  ctx.effect(() => installRequestRecovery(ctx), 'dsh-session-kit: request recovery')
+
   const agents = ctx.get('agents')
   const sessions = ctx.get('sessions')
   if (agents === undefined || sessions === undefined) return

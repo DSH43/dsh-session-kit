@@ -46,6 +46,7 @@ function fakeCtx(values) {
     ctx,
     services,
     emit: (event, payload) => { listeners.get(event)?.(payload) },
+    listener: (event) => listeners.get(event),
     dispose: () => { for (const cleanup of cleanups.splice(0).reverse()) cleanup?.() },
   }
 }
@@ -398,6 +399,75 @@ async function exists(path) {
       end(text) { this.payload = JSON.parse(text) },
     }
   }
+}
+
+// 15. 请求被拒：压一次重试，预算用完后交回；idle 后重新给一次。
+{
+  const calls = []
+  const compaction = {
+    async compactIfNeeded(agent, trigger) {
+      calls.push(trigger)
+      return { shadowedSeqs: [] }
+    },
+  }
+  const f = fakeCtx({ agents: { get: () => undefined }, sessions: { get: () => undefined }, compaction })
+  apply(f.ctx)
+  const handler = f.listener('agent/request-error')
+  assert.equal(typeof handler, 'function', 'request recovery listener registered')
+  const signal = new AbortController().signal
+  const agent = { session: { surface: { nodes: [] } } }
+
+  const action = await handler({ agent, failure: { code: 'INVALID_REQUEST', status: 400 }, signal }, async () => 'next')
+  assert.deepEqual(action, { kind: 'retry' })
+  assert.deepEqual(calls, ['context-overflow'])
+
+  const again = await handler({ agent, failure: { code: 'INVALID_REQUEST', status: 400 }, signal }, async () => 'next')
+  assert.equal(again, 'next', 'the retry budget is spent')
+  assert.equal(calls.length, 1)
+
+  f.listener('agent/status')({ agent, status: 'idle' })
+  const fresh = await handler({ agent, failure: { status: 400 }, signal }, async () => 'next')
+  assert.deepEqual(fresh, { kind: 'retry' }, 'a new turn gets a fresh budget')
+  f.dispose()
+}
+
+// 16. 带图的拒绝让给 image-offload；标准溢出码让给 compaction-basic；压不出东西就不盲重试。
+{
+  const calls = []
+  let result = { shadowedSeqs: [] }
+  const compaction = { async compactIfNeeded(agent, trigger) { calls.push(trigger); return result } }
+  const f = fakeCtx({ agents: { get: () => undefined }, sessions: { get: () => undefined }, compaction })
+  apply(f.ctx)
+  const handler = f.listener('agent/request-error')
+  const signal = new AbortController().signal
+
+  const imageAgent = {
+    session: {
+      surface: { nodes: [1] },
+      eventAt: () => ({ type: 'user/message' }),
+      deriveEventMessage: () => ({ content: [{ type: 'image', attachment: { name: 'shot.png' } }] }),
+    },
+  }
+  assert.equal(
+    await handler({ agent: imageAgent, failure: { code: 'INVALID_REQUEST', status: 400 }, signal }, async () => 'next'),
+    'next',
+  )
+  assert.equal(calls.length, 0)
+
+  const plain = { session: { surface: { nodes: [] } } }
+  assert.equal(
+    await handler({ agent: plain, failure: { code: 'CONTEXT_WINDOW_EXCEEDED' }, signal }, async () => 'next'),
+    'next',
+  )
+  assert.equal(calls.length, 0)
+
+  result = null
+  assert.equal(
+    await handler({ agent: plain, failure: { code: 'INVALID_REQUEST', status: 400 }, signal }, async () => 'next'),
+    'next',
+  )
+  assert.equal(calls.length, 1, 'a compaction that finds no range does not retry blind')
+  f.dispose()
 }
 
 console.log('dsh-session-kit host: all checks passed')

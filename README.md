@@ -7,6 +7,7 @@
 | 删除会话（冷会话） | `dsh-session-delete` | 本插件 |
 | 活会话释放后删除 | `dsh-session-release`（delete 的可选补丁） | 本插件，默认就有 |
 | 跑完系统通知 | `dsh-session-notify` | 本插件 |
+| 请求被拒后压缩重试 | — | 本插件（`recovery.js`） |
 
 安装只要一个 bundle，Host 侧同时挂出 `sessionPurge` / `sessionRelease` 两个服务，
 浏览器侧注册「删除会话」菜单、`/clear` 和完成通知。
@@ -50,6 +51,16 @@ dsh Web 侧没有「按 id 释放活会话」的接口：`session-controller` �
 
 登记表挂在进程上、按 `ctx.agents` 分桶，插件热重载不会丢。改插件源码、换
 profile 之后，活会话仍然能直接释放，不用重启。
+
+## 请求被拒后的恢复
+
+网关把上游的「不读这个请求体」一律报成 `400 invalid_request_error`，不说是不是
+上下文超长。这种请求每轮重发都一样，会话会卡死。插件在 `agent/request-error`
+里接住：请求里没有还没卸载的图片时，用公开的 `ctx.compaction.compactIfNeeded`
+强制压一次历史再重试，每轮一次，agent 回到 idle 后重置。
+
+标准溢出码归 compaction-basic 处理，图片被拒归 compaction-image-offload，
+这里都不抢。
 
 ## Host 服务
 
